@@ -11,10 +11,23 @@ _MAX_STRUCTURED_REDACTION_DEPTH = 32
 _MAX_STRUCTURED_REDACTION_NODES = 10_000
 _URL_QUERY = re.compile(r"(\bhttps?://[^\s?#'\"]+)\?[^\s'\"]*", re.IGNORECASE)
 _AUTHORIZATION = re.compile(r"\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
+_URL_USERINFO = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^\s/:@'\"]+:)[^\s/@'\"]+(@)", re.IGNORECASE)
+_AUTHORIZATION_SCHEME = re.compile(
+    r"((?<![A-Za-z0-9])(?:proxy-)?authorization\s*[:=]\s*)"
+    r"(?!bearer\b|basic\b)[A-Za-z][A-Za-z0-9_-]*[ \t]+[^\s\"',}&]+",
+    re.IGNORECASE,
+)
+_COOKIE_HEADER = re.compile(
+    r"((?<![A-Za-z0-9])(?:set-)?cookie\s*:[ \t]*)[^\r\n\"']+", re.IGNORECASE
+)
 _SECRET_KEY_PATTERN = (
     r"authorization|auth|api[-_]?key|apikey|x-api-key|access[-_]?token|"
-    r"refresh[-_]?token|client[-_]?secret|secret|password|passwd|pwd"
+    r"refresh[-_]?token|client[-_]?secret|secret|password|passwd|pwd|"
+    r"private[-_]?key|token"
 )
+# Secret terms may be followed by more name parts: secret_key, secret_access_key,
+# x-auth-token.
+_SECRET_KEY_SUFFIX = r"(?:[-_](?:access|key|token|secret))*"
 _SECRET_KEY_WITH_PREFIX_PATTERN = rf"(?:[A-Za-z0-9]+_)*(?:{_SECRET_KEY_PATTERN})"
 _SECRET_KEY = re.compile(_SECRET_KEY_WITH_PREFIX_PATTERN, re.IGNORECASE)
 # Quoted keys are matched as a unit so a key-like word at the end of an error
@@ -48,7 +61,7 @@ _BARE_KEY_ESCAPED_SINGLE_QUOTED_VALUE = re.compile(
     rf"{_ESCAPED_SECRET_KEY_PREFIX}\\'((?:\\.|[^'\\\r\n])*)\\'",
     re.IGNORECASE,
 )
-_SECRET_PAIR_PREFIX = rf"(?<![A-Za-z0-9])({_SECRET_KEY_PATTERN})\b([\"']?\s*[:=]+\s*)"
+_SECRET_PAIR_PREFIX = rf"(?<![A-Za-z0-9])((?:{_SECRET_KEY_PATTERN}){_SECRET_KEY_SUFFIX})\b([\"']?\s*[:=]+\s*)"
 _SECRET_PAIR_UNQUOTED = re.compile(
     rf"{_SECRET_PAIR_PREFIX}(?!\\[\"'])([^\s\"',}}&]+)", re.IGNORECASE
 )
@@ -128,7 +141,10 @@ def _redact_bare_quoted_value(value: str, pattern: re.Pattern[str], quote: str) 
 
 def redact_sensitive_text(value: str) -> str:
     """Remove common URL, authorization, and key-value secret shapes."""
+    value = _URL_USERINFO.sub(rf"\1{_REDACTED}\2", value)
     value = _URL_QUERY.sub(rf"\1?{_REDACTED}", value)
+    value = _COOKIE_HEADER.sub(rf"\1{_REDACTED}", value)
+    value = _AUTHORIZATION_SCHEME.sub(rf"\1{_REDACTED}", value)
     value = _AUTHORIZATION.sub(rf"\1 {_REDACTED}", value)
     value = _QUOTED_KEY_DOUBLE_QUOTED_VALUE.sub(rf'\1\2\1\3"{_REDACTED}"', value)
     value = _QUOTED_KEY_SINGLE_QUOTED_VALUE.sub(rf"\1\2\1\3'{_REDACTED}'", value)

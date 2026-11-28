@@ -13,12 +13,15 @@
  */
 
 const REDACTED = '[REDACTED]';
-const SECRET_KEY_PATTERN = String.raw`authorization|auth|api[-_]?key|apikey|x-api-key|access[-_]?token|refresh[-_]?token|client[-_]?secret|secret|password|passwd|pwd`;
+const SECRET_KEY_PATTERN = String.raw`authorization|auth|api[-_]?key|apikey|x-api-key|access[-_]?token|refresh[-_]?token|client[-_]?secret|secret|password|passwd|pwd|private[-_]?key|token`;
+// Secret terms may be followed by more name parts: secret_key, secret_access_key,
+// x-auth-token.
+const SECRET_KEY_SUFFIX_PATTERN = String.raw`(?:[-_](?:access|key|token|secret))*`;
 const SECRET_KEY_WITH_PREFIX_PATTERN = String.raw`(?:[A-Za-z0-9]+_)*(?:${SECRET_KEY_PATTERN})`;
 const QUOTED_SECRET_KEY_PREFIX = String.raw`(["'])(${SECRET_KEY_WITH_PREFIX_PATTERN})\1(\s*[:=]+\s*)`;
 const BARE_SECRET_KEY_PREFIX = String.raw`(?<![A-Za-z0-9"'])(${SECRET_KEY_PATTERN})\b(\s*[:=]+\s*)`;
 const ESCAPED_SECRET_KEY_PREFIX = String.raw`(?<![A-Za-z0-9])(${SECRET_KEY_PATTERN})\b((?:\\["'])?\s*[:=]+\s*)`;
-const SECRET_PAIR_PREFIX = String.raw`(?<![A-Za-z0-9])(${SECRET_KEY_PATTERN})\b(["']?\s*[:=]+\s*)`;
+const SECRET_PAIR_PREFIX = String.raw`(?<![A-Za-z0-9])((?:${SECRET_KEY_PATTERN})${SECRET_KEY_SUFFIX_PATTERN})\b(["']?\s*[:=]+\s*)`;
 const BARE_KEY_DOUBLE_QUOTED_VALUE = new RegExp(
   String.raw`${BARE_SECRET_KEY_PREFIX}"((?:\\.|[^"\\\r\n])*)"`,
   'gi'
@@ -42,8 +45,17 @@ const SECRET_PAIR_UNQUOTED = new RegExp(
 const CONTAINS_QUOTED_FIELD = /(?:^|[,{\s])(["'])[^"'\\\r\n]+\1\s*[:=]\s*$/;
 
 const REDACTION_RULES: ReadonlyArray<readonly [RegExp, string]> = [
+  // URL userinfo — `scheme://user:password@host`.
+  [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@'"]+:)[^\s/@'"]+(@)/gi, `$1${REDACTED}$2`],
   // URL query strings — tokens, presigned signatures, one-time codes.
   [/(\bhttps?:\/\/[^\s?#'"]+)\?[^\s'"]*/gi, `$1?${REDACTED}`],
+  // `Cookie:` / `Set-Cookie:` header values.
+  [/((?<![A-Za-z0-9])(?:set-)?cookie\s*:[ \t]*)[^\r\n"']+/gi, `$1${REDACTED}`],
+  // `Authorization: <scheme> <credential>` for schemes other than Bearer/Basic.
+  [
+    /((?<![A-Za-z0-9])(?:proxy-)?authorization\s*[:=]\s*)(?!bearer\b|basic\b)[A-Za-z][A-Za-z0-9_-]*[ \t]+[^\s"',}&]+/gi,
+    `$1${REDACTED}`,
+  ],
   // Authorization scheme + credential: `Bearer <token>`, `Basic <token>`.
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${REDACTED}`],
   // Secret-ish `key: value` / `key=value` / `key: "value"` / `key: 'value'` pairs.

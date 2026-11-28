@@ -185,4 +185,31 @@ describe('redactSensitiveText', () => {
       expect(out, sample).not.toContain(secret);
     }
   });
+
+  it('redacts common credential shapes', () => {
+    for (const text of [
+      'Authorization: token ghp_SECRET123',
+      'Authorization: ApiKey SECRET123',
+      'authorization=Negotiate SECRET123',
+      'SECRET_KEY=SECRET123',
+      'aws_secret_access_key=SECRET123',
+      'X-Auth-Token: SECRET123',
+      'token=SECRET123',
+      'private_key=SECRET123',
+      'Cookie: sid=SECRET123; theme=dark',
+      'Set-Cookie: sid=SECRET123; Path=/',
+      'https://user:SECRET123@host/path',
+      'postgres://user:SECRET123@db:5432/app',
+    ]) {
+      const out = redactSensitiveText(text)!;
+      expect(out, text).toContain('[REDACTED]');
+      expect(out, text).not.toContain('SECRET123');
+    }
+  });
+
+  it('keeps benign text untouched', () => {
+    for (const text of ['max_tokens=100', 'token_count=5', 'https://example.com/a@b', 'auth failed']) {
+      expect(redactSensitiveText(text), text).toBe(text);
+    }
+  });
 });

@@ -1,7 +1,10 @@
 import io
 import logging
 
+import pytest
+
 from composio.utils.logging import _VerbosityWrapper
+from composio.utils.redaction import redact_sensitive_text
 
 
 class _CaptureHandler(logging.StreamHandler):
@@ -217,3 +220,34 @@ def test_sdk_logger_tolerates_bad_placeholders_and_skips_disabled_levels() -> No
     wrapped.debug("api_key=%s", RaisesOnString())
 
     assert "missing" in output.getvalue()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Authorization: token ghp_SECRET123",
+        "Authorization: ApiKey SECRET123",
+        "authorization=Negotiate SECRET123",
+        "SECRET_KEY=SECRET123",
+        "aws_secret_access_key=SECRET123",
+        "X-Auth-Token: SECRET123",
+        "token=SECRET123",
+        "private_key=SECRET123",
+        "Cookie: sid=SECRET123; theme=dark",
+        "Set-Cookie: sid=SECRET123; Path=/",
+        "https://user:SECRET123@host/path",
+        "postgres://user:SECRET123@db:5432/app",
+    ],
+)
+def test_redact_sensitive_text_covers_common_credential_shapes(text: str) -> None:
+    out = redact_sensitive_text(text)
+    assert "[REDACTED]" in out
+    assert "SECRET123" not in out
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["max_tokens=100", "token_count=5", "https://example.com/a@b", "auth failed"],
+)
+def test_redact_sensitive_text_keeps_benign_text(text: str) -> None:
+    assert redact_sensitive_text(text) == text
